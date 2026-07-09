@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "editkit"
+version = "0.1.0"
+description = "Local CLI for editors on DaVinci Resolve (free): video to SRT + timeline marker EDL + YouTube chapters. No cloud, no account."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "faster-whisper>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+editkit = "editkit.cli:main"
+
+[tool.setuptools]
+packages = ["editkit"]
