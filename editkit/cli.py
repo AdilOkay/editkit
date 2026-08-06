@@ -4,16 +4,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
 from editkit import EditkitError, __version__
-from editkit.chapters import build_chapters, format_chapters
-from editkit.describe import build_description
-from editkit.edl import DEFAULT_START_TC, subtitles_to_marker_edl
-from editkit.srt_io import format_srt, load_srt
-from editkit.timecode import smpte_to_frames, validate_fps
-
-MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".wav"}
+from editkit.edl import DEFAULT_START_TC
+from editkit.pipeline import process
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -69,53 +63,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    input_path = Path(args.input)
-    if not input_path.exists():
-        raise EditkitError(f"File not found: {input_path}")
-    if input_path.is_dir():
-        raise EditkitError(f"{input_path} is a directory; editkit processes one file at a time.")
-
-    fps = validate_fps(args.fps)
-    smpte_to_frames(args.start_tc, fps)  # validate early, before any slow work
-
-    outdir = Path(args.out) / input_path.stem
-    try:
-        outdir.mkdir(parents=True, exist_ok=True)
-    except PermissionError:
-        raise EditkitError(
-            f"Cannot create output directory: {outdir}\n"
-            f"  Tip: use --out to specify a writable path, e.g. --out C:\\Users\\okaya\\Desktop\\editkit-out"
-        )
-    except OSError as exc:
-        raise EditkitError(f"Cannot create output directory: {outdir}\n  {exc}")
-
-    ext = input_path.suffix.lower()
-    if ext == ".srt":
-        print(f"Input is an SRT, skipping transcription: {input_path.name}")
-        subs = load_srt(input_path)
-    elif ext in MEDIA_EXTS:
-        from editkit.transcribe import transcribe  # lazy: pulls faster-whisper
-
-        subs = transcribe(input_path, model_size=args.model, lang=args.lang)
-    else:
-        supported = " ".join(sorted(MEDIA_EXTS | {".srt"}))
-        raise EditkitError(f"Unsupported format: {ext or '(no extension)'} (supported: {supported})")
-
-    chapters = build_chapters(subs)
-
-    (outdir / "transcript.srt").write_text(format_srt(subs), encoding="utf-8")
-    (outdir / "markers.edl").write_text(
-        subtitles_to_marker_edl(subs, fps=fps, start_tc=args.start_tc,
-                                title=f"{input_path.stem} markers"),
-        encoding="utf-8",
+    # All progress/log chatter goes to stderr; the result summary goes to stdout.
+    result = process(
+        args.input,
+        model=args.model,
+        lang=args.lang,
+        fps=args.fps,
+        start_tc=args.start_tc,
+        out=args.out,
+        on_log=lambda msg: print(msg, file=sys.stderr),
     )
-    (outdir / "chapters.txt").write_text(format_chapters(chapters), encoding="utf-8")
-    (outdir / "description.txt").write_text(build_description(chapters), encoding="utf-8")
 
-    print(f"Done: {len(subs)} subtitles, {len(chapters)} chapters -> {outdir}")
-    print(f"  transcript.srt   ({len(subs)} cues)")
-    print(f"  markers.edl      ({len(subs)} markers, {fps} fps, start {args.start_tc})")
-    print(f"  chapters.txt     ({len(chapters)} chapters)")
+    print(f"Done: {result.n_subs} subtitles, {result.n_chapters} chapters -> {result.outdir}")
+    print(f"  transcript.srt   ({result.n_subs} cues)")
+    print(f"  markers.edl      ({result.n_subs} markers, {result.fps} fps, start {result.start_tc})")
+    print(f"  chapters.txt     ({result.n_chapters} chapters)")
     print("  description.txt")
     print("Import markers in Resolve: Media Pool > right-click timeline > "
           "Timelines > Import > Timeline Markers from EDL")
